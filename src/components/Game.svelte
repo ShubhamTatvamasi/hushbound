@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { GameAudio } from '../lib/audio';
   import {
     advanceGame,
     createGame,
+    ENDLESS_TIME_LIMIT,
     LEVELS,
     MAX_STRIKES,
     pauseGame,
     resumeGame,
     setHolding,
+    type GameMode,
     type GamePhase,
     type GameState,
   } from '../lib/game-engine';
@@ -28,20 +30,29 @@
   };
 
   let canvas: HTMLCanvasElement;
+  let startButton: HTMLButtonElement;
   let screen: 'menu' | 'game' = 'menu';
   let selectedLevel = 0;
+  let selectedMode: GameMode = 'journey';
   let game: GameState = createGame();
   let modal: Modal = null;
   let progress: Progress = { ...DEFAULT_PROGRESS, bestScores: [...DEFAULT_PROGRESS.bestScores] };
   let systemReducedMotion = false;
   let activePointer: number | null = null;
+  let keyboardHolding = false;
   let resultRecorded = false;
   let newBest = false;
   let announcement = 'Welcome to Hushbound';
+  let strikeDistanceLabel = '4';
 
   $: level = LEVELS[game.levelIndex];
+  $: isEndless = game.mode === 'endless';
+  $: activeLevelName = isEndless ? 'Endless Night' : level.name;
   $: phase = phaseCopy[game.phase];
-  $: progressPercent = Math.min(100, (game.distance / level.distance) * 100);
+  $: speedTier = Math.floor(game.distance / 40);
+  $: progressPercent = isEndless
+    ? speedTier >= 8 ? 100 : (game.distance % 40) / 40 * 100
+    : Math.min(100, (game.distance / level.distance) * 100);
   $: motionIsReduced = progress.reduceMotion || systemReducedMotion;
   $: countdownValue = Math.max(1, Math.ceil(game.phaseDuration - game.phaseElapsed));
   $: timerSeconds = Math.ceil(game.timeRemaining);
@@ -57,28 +68,46 @@
           ? 'Keep going. Release to freeze.'
           : 'Hold to run. Release to freeze.';
 
-  function beginRun(levelIndex = selectedLevel): void {
+  function selectPath(levelIndex: number): void {
     selectedLevel = levelIndex;
+    selectedMode = 'journey';
+    game = createGame(levelIndex);
+    audio.play('click');
+  }
+
+  function selectEndless(): void {
+    selectedMode = 'endless';
+    game = createGame(LEVELS.length - 1, 'endless');
+    audio.play('click');
+  }
+
+  function beginRun(levelIndex = selectedLevel, mode: GameMode = selectedMode): void {
+    selectedMode = mode;
+    if (mode === 'journey') selectedLevel = levelIndex;
     audio.enabled = progress.sound;
     audio.unlock();
     audio.play('start');
-    game = createGame(levelIndex);
+    game = createGame(levelIndex, mode);
     screen = 'game';
     modal = null;
     activePointer = null;
+    keyboardHolding = false;
     resultRecorded = false;
     newBest = false;
     worldTime = 0;
     impact = 0;
-    announcement = `${LEVELS[levelIndex].name}. Get ready.`;
+    announcement = `${mode === 'endless' ? 'Endless Night. Sixty second score attack' : LEVELS[levelIndex].name}. Get ready.`;
   }
 
-  function goHome(): void {
+  async function goHome(): Promise<void> {
     screen = 'menu';
     modal = null;
     activePointer = null;
-    game = createGame(selectedLevel);
+    keyboardHolding = false;
+    game = createGame(selectedLevel, selectedMode);
     announcement = 'Path selection';
+    await tick();
+    startButton?.focus();
   }
 
   function restartRun(): void {
@@ -89,6 +118,7 @@
     if (screen !== 'game' || game.status !== 'playing') return;
     game = pauseGame(game);
     activePointer = null;
+    keyboardHolding = false;
     modal = 'pause';
     announcement = 'Game paused';
   }
@@ -115,7 +145,7 @@
     const sound = !progress.sound;
     progress = { ...progress, sound };
     audio.enabled = sound;
-    saveProgress(progress);
+    progress = saveProgress(progress);
     if (sound) {
       audio.unlock();
       audio.play('click');
@@ -124,11 +154,15 @@
 
   function toggleMotion(): void {
     progress = { ...progress, reduceMotion: !progress.reduceMotion };
-    saveProgress(progress);
+    progress = saveProgress(progress);
   }
 
   function pressInput(event: PointerEvent): void {
     if (game.status !== 'playing' || modal || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (activePointer !== null) {
+      event.preventDefault();
+      return;
+    }
     event.preventDefault();
     const target = event.currentTarget as HTMLButtonElement;
     target.setPointerCapture(event.pointerId);
@@ -144,8 +178,14 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const interactive = target?.closest('button, a, input, select, textarea, [role="button"], [role="switch"]');
+    const runControl = target?.closest('.run-control');
+
     if ((event.code === 'Space' || event.code === 'ArrowUp') && screen === 'game' && game.status === 'playing' && !modal) {
+      if (interactive && !runControl) return;
       event.preventDefault();
+      keyboardHolding = true;
       if (!event.repeat) {
         audio.unlock();
         game = setHolding(game, true);
@@ -167,14 +207,18 @@
   }
 
   function handleKeyup(event: KeyboardEvent): void {
-    if (event.code === 'Space' || event.code === 'ArrowUp') {
-      if (screen === 'game') event.preventDefault();
-      game = setHolding(game, false);
-    }
+    if ((event.code !== 'Space' && event.code !== 'ArrowUp') || !keyboardHolding) return;
+    keyboardHolding = false;
+    const target = event.target as HTMLElement | null;
+    const interactive = target?.closest('button, a, input, select, textarea, [role="button"], [role="switch"]');
+    const runControl = target?.closest('.run-control');
+    if (screen === 'game' && !modal && (!interactive || runControl)) event.preventDefault();
+    game = setHolding(game, false);
   }
 
   function handleInterruption(): void {
     activePointer = null;
+    keyboardHolding = false;
     game = setHolding(game, false);
     if (screen === 'game' && game.status === 'playing') openPause();
   }
@@ -184,7 +228,15 @@
     resultRecorded = true;
     activePointer = null;
 
-    if (game.status === 'won') {
+    if (game.mode === 'endless') {
+      newBest = game.score > progress.bestScores[3];
+      const bestScores = [...progress.bestScores];
+      bestScores[3] = Math.max(bestScores[3], game.score);
+      progress = { ...progress, bestScores };
+      progress = saveProgress(progress);
+      audio.play(game.endReason === 'time' ? 'win' : 'lose');
+      announcement = `Endless Night complete. ${Math.floor(game.distance)} metres. Score ${game.score}.`;
+    } else if (game.status === 'won') {
       const index = game.levelIndex;
       newBest = game.score > progress.bestScores[index];
       const bestScores = [...progress.bestScores];
@@ -194,7 +246,7 @@
         bestScores,
         unlocked: Math.max(progress.unlocked, Math.min(LEVELS.length, index + 2)),
       };
-      saveProgress(progress);
+      progress = saveProgress(progress);
       audio.play('win');
       announcement = `Path cleared. Score ${game.score}.`;
     } else {
@@ -226,7 +278,7 @@
     return {
       destroy() {
         node.removeEventListener('keydown', trapFocus);
-        previousFocus?.focus();
+        if (previousFocus?.isConnected) previousFocus.focus();
       },
     };
   }
@@ -254,26 +306,35 @@
     let elapsed = 0;
 
     const frame = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - previousTime) / 1000));
+      const frameDelta = Math.max(0, (now - previousTime) / 1000);
+      const animationDelta = Math.min(0.05, frameDelta);
       previousTime = now;
-      elapsed += dt;
-      impact = Math.max(0, impact - dt * 2.6);
+      elapsed += animationDelta;
+      impact = Math.max(0, impact - animationDelta * 2.6);
 
-      if (screen === 'menu') {
-        worldTime += dt * 0.45;
+      if (frameDelta > 0.5 && screen === 'game' && game.status === 'playing' && !modal) {
+        openPause();
+      } else if (screen === 'menu') {
+        worldTime += animationDelta * 0.45;
       } else if (game.status === 'playing' && !modal) {
         const oldPhase = game.phase;
         const oldStrikes = game.strikes;
         const oldStatus = game.status;
-        game = advanceGame(game, dt);
+        const oldDistance = game.distance;
+        game = advanceGame(game, frameDelta);
 
-        if (game.holding && (game.phase === 'roam' || game.phase === 'turning')) worldTime += dt;
+        if (game.holding && (game.phase === 'roam' || game.phase === 'turning')) {
+          worldTime += frameDelta * (game.mode === 'endless' ? 1 + Math.min(8, Math.floor(game.distance / 40)) * 0.07 : 1);
+        }
         if (game.strikes > oldStrikes) {
           impact = 1;
+          const distanceLost = Math.max(0, oldDistance - game.distance);
+          strikeDistanceLabel = String(Math.round(distanceLost * 10) / 10);
           audio.play('strike');
-          if ('vibrate' in navigator) navigator.vibrate?.(45);
+          announcement = `Movement seen. ${strikeDistanceLabel} metres lost. ${MAX_STRIKES - game.strikes} sparks remaining.`;
+          if (!motionIsReduced && 'vibrate' in navigator) navigator.vibrate?.(45);
         }
-        if (game.phase !== oldPhase) {
+        if (game.phase !== oldPhase && game.strikes === oldStrikes) {
           if (game.phase === 'roam') audio.play('roam');
           if (game.phase === 'turning') audio.play('turning');
           if (game.phase === 'watch') audio.play('watch');
@@ -315,7 +376,7 @@
   });
 </script>
 
-<main class:menu-view={screen === 'menu'} class:watch-view={screen === 'game' && game.phase === 'watch'} class="game-shell">
+<main class:menu-view={screen === 'menu'} class:watch-view={screen === 'game' && game.phase === 'watch'} class:reduced-motion={motionIsReduced} class="game-shell">
   <canvas bind:this={canvas} class="world" aria-hidden="true"></canvas>
   <div class="scene-shade" aria-hidden="true"></div>
   <div class="grain" aria-hidden="true"></div>
@@ -352,7 +413,13 @@
         <p class="tagline">Run with the whisper.<br />Freeze beneath the gaze.</p>
         <div class="best-note">
           <Icon name="moon" size={16} />
-          {#if progress.bestScores[selectedLevel] > 0}
+          {#if selectedMode === 'endless'}
+            {#if progress.bestScores[3] > 0}
+              Endless best: <strong>{numberFormatter.format(progress.bestScores[3])}</strong>
+            {:else}
+              No gate. Just you and {ENDLESS_TIME_LIMIT} seconds
+            {/if}
+          {:else if progress.bestScores[selectedLevel] > 0}
             Best on {LEVELS[selectedLevel].shortName}: <strong>{numberFormatter.format(progress.bestScores[selectedLevel])}</strong>
           {:else}
             Three moonlit paths await
@@ -369,10 +436,10 @@
           {#each LEVELS as path, index}
             <button
               class="path-card"
-              class:selected={selectedLevel === index}
+              class:selected={selectedMode === 'journey' && selectedLevel === index}
               disabled={index >= progress.unlocked}
-              onclick={() => { selectedLevel = index; audio.play('click'); }}
-              aria-pressed={selectedLevel === index}
+              onclick={() => selectPath(index)}
+              aria-pressed={selectedMode === 'journey' && selectedLevel === index}
             >
               <span class="path-number">0{index + 1}</span>
               <span class="path-info">
@@ -392,8 +459,31 @@
           {/each}
         </div>
 
-        <button class="primary-button start-button" onclick={() => beginRun()}>
-          <span>Begin the crossing</span>
+        <button
+          class="endless-card"
+          class:selected={selectedMode === 'endless'}
+          disabled={progress.unlocked < 2}
+          onclick={selectEndless}
+          aria-pressed={selectedMode === 'endless'}
+        >
+          <span class="endless-symbol" aria-hidden="true">∞</span>
+          <span class="endless-info">
+            <strong>Endless Night</strong>
+            <small>{progress.unlocked < 2 ? 'Clear Fields to unlock' : `${ENDLESS_TIME_LIMIT} sec · speed rises every 40 m`}</small>
+          </span>
+          <span class="endless-best">
+            {#if progress.unlocked < 2}
+              <Icon name="lock" size={15} />
+            {:else if progress.bestScores[3] > 0}
+              {numberFormatter.format(progress.bestScores[3])}
+            {:else}
+              NEW
+            {/if}
+          </span>
+        </button>
+
+        <button class="primary-button start-button" bind:this={startButton} onclick={() => beginRun()}>
+          <span>{selectedMode === 'endless' ? 'Enter the endless night' : 'Begin the crossing'}</span>
           <Icon name="arrow" size={23} />
         </button>
         <button class="text-button how-button" onclick={openHelp}>
@@ -404,12 +494,12 @@
       <p class="menu-footnote">Headphones recommended <span>·</span> Progress saves on this device</p>
     </section>
   {:else}
-    <section class="game-screen" aria-label={`${level.name} game`} inert={interfaceInert}>
+    <section class="game-screen" aria-label={`${activeLevelName} game`} inert={interfaceInert}>
       <div class="game-hud">
         <div class="level-meta">
-          <span class="hud-label">PATH 0{level.id}</span>
-          <strong>{level.name}</strong>
-          <div class="sparks" aria-label={`${MAX_STRIKES - game.strikes} of ${MAX_STRIKES} sparks remaining`}>
+          <span class="hud-label">{isEndless ? 'SCORE ATTACK' : `PATH 0${level.id}`}</span>
+          <strong>{activeLevelName}</strong>
+          <div class="sparks" role="img" aria-label={`${MAX_STRIKES - game.strikes} of ${MAX_STRIKES} sparks remaining`}>
             {#each Array(MAX_STRIKES) as _, index}
               <span class:lost={index < game.strikes} class="spark">◆</span>
             {/each}
@@ -435,17 +525,22 @@
       </div>
 
       {#if game.strikes > 0 && impact > 0.35}
-        <div class="strike-message" aria-hidden="true">MOVEMENT SEEN <span>−4 m</span></div>
+        <div class="strike-message" aria-hidden="true">MOVEMENT SEEN <span>−{strikeDistanceLabel} m</span></div>
       {/if}
 
       <div class="control-dock">
         <div class="distance-row">
-          <span><strong>{Math.floor(game.distance)}</strong> / {level.distance} m</span>
-          <span>{Math.round(progressPercent)}% to the gate</span>
+          {#if isEndless}
+            <span><strong>{Math.floor(game.distance)}</strong> m travelled</span>
+            <span>{speedTier >= 8 ? 'Maximum speed' : `Speed ${speedTier + 1} · boost at ${(speedTier + 1) * 40} m`}</span>
+          {:else}
+            <span><strong>{Math.floor(game.distance)}</strong> / {level.distance} m</span>
+            <span>{Math.round(progressPercent)}% to the gate</span>
+          {/if}
         </div>
-        <div class="distance-track" aria-hidden="true">
+        <div class="distance-track" class:endless-track={isEndless} aria-hidden="true">
           <div class="distance-fill" style:width={`${progressPercent}%`}></div>
-          <span class="gate-marker">◇</span>
+          <span class="gate-marker">{isEndless ? '↟' : '◇'}</span>
         </div>
 
         <button
@@ -503,7 +598,7 @@
         <button class="icon-button modal-close" onclick={closeHelp} aria-label="Close instructions"><Icon name="close" /></button>
         <p class="eyebrow"><span></span> Field notes</p>
         <h2 id="help-title">Cross quietly.</h2>
-        <p class="modal-intro">Reach the moon gate before time runs out. The watcher changes its mind without a pattern.</p>
+        <p class="modal-intro">{isEndless ? `Travel as far as you can in ${ENDLESS_TIME_LIMIT} seconds. Your speed rises every 40 metres. The watcher changes its mind without a pattern.` : 'Reach the moon gate before time runs out. The watcher changes its mind without a pattern.'}</p>
         <ol class="rules-list">
           <li>
             <span class="rule-icon roam-rule">↗</span>
@@ -549,11 +644,13 @@
 
   {#if screen === 'game' && (game.status === 'won' || game.status === 'lost')}
     <div class="modal-backdrop result-backdrop">
-      <section class="modal-card result-modal" class:success={game.status === 'won'} role="dialog" aria-modal="true" aria-labelledby="result-title" use:focusDialog>
-        <span class="result-emblem">{game.status === 'won' ? '◇' : '◌'}</span>
-        <p class="eyebrow centered">{game.status === 'won' ? `Path 0${level.id} cleared` : 'The crossing ended'}</p>
+      <section class="modal-card result-modal" class:success={game.status === 'won' || (isEndless && game.endReason === 'time')} role="dialog" aria-modal="true" aria-labelledby="result-title" use:focusDialog>
+        <span class="result-emblem">{isEndless ? '∞' : game.status === 'won' ? '◇' : '◌'}</span>
+        <p class="eyebrow centered">{isEndless ? 'Endless Night complete' : game.status === 'won' ? `Path 0${level.id} cleared` : 'The crossing ended'}</p>
         <h2 id="result-title">
-          {#if game.status === 'won'}
+          {#if isEndless && game.endReason === 'time'}
+            Dawn breaks.
+          {:else if game.status === 'won'}
             The gate is open.
           {:else if game.endReason === 'time'}
             Night caught up.
@@ -562,7 +659,10 @@
           {/if}
         </h2>
         <p class="modal-intro">
-          {#if game.status === 'won'}
+          {#if isEndless}
+            You travelled {Math.floor(game.distance)} metres through an ever-quickening night.
+            {game.endReason === 'time' ? 'The next crossing is already waiting.' : 'Release earlier on your next run to go even farther.'}
+          {:else if game.status === 'won'}
             {level.id < LEVELS.length ? 'Another path stirs beyond the trees.' : 'Every moonlit path is yours. The grove remembers.'}
           {:else if game.endReason === 'time'}
             You travelled {Math.floor(game.distance)} metres. Hold through every whisper to go farther.
@@ -572,9 +672,9 @@
         </p>
 
         <div class="result-score">
-          <span>{game.status === 'won' ? 'PATH SCORE' : 'DISTANCE SCORE'}</span>
+          <span>{isEndless ? 'NIGHT SCORE' : game.status === 'won' ? 'PATH SCORE' : 'DISTANCE SCORE'}</span>
           <strong>{numberFormatter.format(game.score)}</strong>
-          {#if newBest && game.status === 'won'}<small>NEW BEST</small>{/if}
+          {#if newBest && (game.status === 'won' || isEndless)}<small>NEW BEST</small>{/if}
         </div>
         <div class="result-stats">
           <div><span>Distance</span><strong>{Math.floor(game.distance)} m</strong></div>
@@ -582,13 +682,13 @@
           <div><span>Sparks</span><strong>{MAX_STRIKES - game.strikes} / {MAX_STRIKES}</strong></div>
         </div>
 
-        {#if game.status === 'won' && game.levelIndex < LEVELS.length - 1}
+        {#if !isEndless && game.status === 'won' && game.levelIndex < LEVELS.length - 1}
           <button class="primary-button" onclick={() => beginRun(game.levelIndex + 1)}>Enter {LEVELS[game.levelIndex + 1].shortName} <Icon name="arrow" /></button>
         {:else}
-          <button class="primary-button" onclick={restartRun}><Icon name="restart" size={18} /> {game.status === 'won' ? 'Cross again' : 'Try again'}</button>
+          <button class="primary-button" onclick={restartRun}><Icon name="restart" size={18} /> {game.status === 'won' ? 'Cross again' : isEndless && game.endReason === 'time' ? 'Run again' : 'Try again'}</button>
         {/if}
         <div class="split-actions">
-          {#if game.status === 'won' && game.levelIndex < LEVELS.length - 1}
+          {#if !isEndless && game.status === 'won' && game.levelIndex < LEVELS.length - 1}
             <button class="secondary-button" onclick={restartRun}><Icon name="restart" size={17} /> Replay</button>
           {/if}
           <button class="secondary-button full-action" onclick={goHome}><Icon name="home" size={17} /> Choose a path</button>
@@ -597,7 +697,7 @@
     </div>
   {/if}
 
-  <div class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
+  <div class="sr-only" aria-live="assertive" aria-atomic="true">{announcement}</div>
 </main>
 
 <style>
@@ -608,6 +708,7 @@
     --muted: #a5b7aa;
     --coral: #ff9a82;
     --amber: #f3cd7b;
+    --topbar-total: calc(76px + env(safe-area-inset-top));
     position: relative;
     isolation: isolate;
     width: 100%;
@@ -659,8 +760,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 76px;
-    padding: 18px 30px;
+    height: var(--topbar-total);
+    padding: calc(18px + env(safe-area-inset-top)) max(30px, env(safe-area-inset-right)) 18px max(30px, env(safe-area-inset-left));
   }
 
   .brand {
@@ -713,7 +814,7 @@
     flex-direction: column;
     justify-content: center;
     width: min(590px, 48%);
-    height: calc(100% - 76px);
+    height: calc(100% - var(--topbar-total));
     margin-left: clamp(30px, 6vw, 100px);
     padding: 12px 0 52px;
     overflow-y: auto;
@@ -876,7 +977,7 @@
 
   .path-info small {
     color: #9fb0a1;
-    font-size: 8px;
+    font-size: 9px;
     white-space: nowrap;
   }
 
@@ -894,6 +995,80 @@
     background: currentColor;
     border-radius: 50%;
     box-shadow: 0 0 9px currentColor;
+  }
+
+  .endless-card {
+    display: flex;
+    gap: 11px;
+    align-items: center;
+    width: 100%;
+    min-height: 47px;
+    margin: -3px 0 10px;
+    padding: 9px 13px;
+    color: #d8e3d6;
+    text-align: left;
+    background: rgba(24, 26, 42, 0.62);
+    border: 1px solid rgba(190, 179, 222, 0.17);
+    border-radius: 13px;
+    backdrop-filter: blur(12px);
+    transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+  }
+
+  .endless-card:not(:disabled):hover {
+    background: rgba(48, 43, 65, 0.75);
+    border-color: rgba(211, 195, 241, 0.4);
+    transform: translateY(-1px);
+  }
+
+  .endless-card.selected {
+    background: rgba(61, 50, 76, 0.72);
+    border-color: rgba(216, 192, 239, 0.65);
+  }
+
+  .endless-card:disabled {
+    opacity: 0.46;
+  }
+
+  .endless-symbol {
+    width: 25px;
+    color: #d8c3ed;
+    font-family: 'Unbounded Variable', sans-serif;
+    font-size: 24px;
+    line-height: 1;
+    text-align: center;
+  }
+
+  .endless-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .endless-info strong {
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .endless-info small {
+    color: #a9a0b5;
+    font-size: 9px;
+  }
+
+  .endless-best {
+    color: #d8c3ed;
+    font-size: 8px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+  }
+
+  .endless-track .distance-fill {
+    background: #d8c3ed;
+    box-shadow: 0 0 10px rgba(216, 195, 237, 0.35);
+  }
+
+  .endless-track .gate-marker {
+    color: #d8c3ed;
   }
 
   .primary-button,
@@ -973,7 +1148,7 @@
   .game-screen {
     position: absolute;
     z-index: 3;
-    inset: 76px 0 0;
+    inset: var(--topbar-total) 0 0;
     pointer-events: none;
   }
 
@@ -1279,9 +1454,9 @@
   }
 
   .control-copy small {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
-    opacity: 0.68;
+    opacity: 0.88;
   }
 
   .key-hint {
@@ -1292,7 +1467,7 @@
     font-size: 8px;
     font-weight: 750;
     letter-spacing: 0.09em;
-    opacity: 0.38;
+    opacity: 0.68;
   }
 
   .control-rings {
@@ -1683,9 +1858,12 @@
   }
 
   @media (max-width: 799px) {
+    .game-shell {
+      --topbar-total: calc(66px + env(safe-area-inset-top));
+    }
+
     .topbar {
-      height: 66px;
-      padding: 12px 16px;
+      padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
     }
 
     .brand {
@@ -1712,11 +1890,11 @@
     }
 
     .menu-screen {
-      justify-content: flex-end;
+      justify-content: flex-start;
       width: 100%;
-      height: calc(100% - 66px);
+      height: calc(100% - var(--topbar-total));
       margin: 0;
-      padding: 20px 18px 37px;
+      padding: 20px max(18px, env(safe-area-inset-right)) 37px max(18px, env(safe-area-inset-left));
     }
 
     .hero,
@@ -1725,6 +1903,10 @@
       max-width: 540px;
       margin-right: auto;
       margin-left: auto;
+    }
+
+    .hero {
+      margin-top: auto;
     }
 
     .eyebrow {
@@ -1787,7 +1969,7 @@
     }
 
     .path-info small {
-      font-size: 8px;
+      font-size: 9px;
     }
 
     .path-state {
@@ -1813,7 +1995,7 @@
     }
 
     .game-screen {
-      inset: 66px 0 0;
+      inset: var(--topbar-total) 0 0;
     }
 
     .game-hud {
@@ -1841,7 +2023,7 @@
     }
 
     .signal p {
-      font-size: 9px;
+      font-size: 11px;
     }
 
     .control-dock {
@@ -1854,7 +2036,7 @@
     }
 
     .control-footnote {
-      font-size: 7px;
+      font-size: 9px;
     }
 
     .key-hint {
@@ -1882,7 +2064,7 @@
     }
 
     .path-info small {
-      font-size: 7px;
+      font-size: 8px;
     }
 
     .control-copy strong {
@@ -1990,9 +2172,12 @@
   }
 
   @media (max-height: 540px) and (orientation: landscape) {
+    .game-shell {
+      --topbar-total: calc(52px + env(safe-area-inset-top));
+    }
+
     .topbar {
-      height: 52px;
-      padding-top: 6px;
+      padding-top: calc(6px + env(safe-area-inset-top));
       padding-bottom: 6px;
     }
 
@@ -2000,10 +2185,10 @@
       display: grid;
       grid-template-columns: 0.9fr 1.1fr;
       gap: 24px;
-      align-items: center;
+      align-items: safe center;
       width: 100%;
-      height: calc(100% - 52px);
-      padding: 8px 24px 14px;
+      height: calc(100% - var(--topbar-total));
+      padding: 8px max(24px, env(safe-area-inset-right)) 14px max(24px, env(safe-area-inset-left));
     }
 
     .hero,
@@ -2034,21 +2219,31 @@
       margin-bottom: 6px;
     }
 
+    .endless-card {
+      min-height: 38px;
+      margin-bottom: 6px;
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+
+    .endless-info small {
+      display: none;
+    }
+
     .game-screen {
-      inset: 52px 0 0;
+      inset: var(--topbar-total) 0 0;
     }
 
     .game-hud {
       top: 2px;
-      right: auto;
-      left: 18px;
-      width: 190px;
+      right: max(18px, env(safe-area-inset-right));
+      left: max(18px, env(safe-area-inset-left));
+      width: auto;
+      max-width: none;
     }
 
     .timer {
-      position: absolute;
-      top: 0;
-      left: calc(100vw - 510px);
+      position: static;
     }
 
     .signal {
@@ -2062,8 +2257,8 @@
     }
 
     .control-dock {
-      right: 18px;
-      bottom: 12px;
+      right: max(18px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
       left: auto;
       width: min(410px, 49vw);
       margin: 0;
@@ -2121,6 +2316,13 @@
     .help-modal {
       max-height: calc(100dvh - 20px);
     }
+  }
+
+  .reduced-motion *,
+  .reduced-motion *::before,
+  .reduced-motion *::after {
+    animation: none !important;
+    transition: none !important;
   }
 
   @media (prefers-reduced-motion: reduce) {

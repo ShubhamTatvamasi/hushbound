@@ -1,6 +1,6 @@
 # Hushbound
 
-A moonlit browser game about movement, timing, and stillness. Built with **Astro**, **Svelte 5**, TypeScript, Canvas, and the Web Audio API.
+A moonlit browser game about movement, timing, and stillness. Built with **Astro**, **Svelte 5**, TypeScript, Canvas, and the Web Audio API. Installable and playable offline after the first visit.
 
 **Production URL:** [https://shubhamtatvamasi.com/hushbound/](https://shubhamtatvamasi.com/hushbound/)
 
@@ -16,6 +16,8 @@ Reach the moon gate before the timer expires.
 
 You begin with three sparks. A short, level-dependent grace period makes each gaze transition fair. Clear a path to unlock the next one. Scores reward distance, remaining time, preserved sparks, and path difficulty.
 
+Clearing Fields also unlocks **Endless Night**: a 60-second score attack with no finish gate. Your speed rises every 40 metres, and its best score is saved separately.
+
 Additional controls:
 
 - **P** or **Escape** — pause/resume
@@ -28,6 +30,8 @@ Additional controls:
 1. **Whispering Fields** — 80 m, generous timing, an introduction to the rhythm
 2. **Echoing Ruins** — 100 m, shorter warnings and less predictable openings
 3. **The Moon Gate** — 120 m, the fastest crossing and smallest release window
+
+**Endless Night** — 60 seconds, escalating speed every 40 m, and a separate best score
 
 ## Develop
 
@@ -52,11 +56,11 @@ npm run ci          # All three checks used by GitHub Actions
 ### Browser tests
 
 ```sh
-npx playwright install chromium
+npx playwright install chromium webkit
 npm run test:e2e
 ```
 
-The Playwright suite checks the mobile menu and settings, real touch hold/release input, pause behavior, landscape layout, and a full winning run with saved progression. It starts a dev server when one is not already running on port 4324.
+The Playwright suite builds and serves the production output, then checks mobile layouts and settings, keyboard and touch input, Endless Night, offline reload, pause behavior, landscape layouts, and a full winning run with saved progression. Chromium and WebKit projects cover browser-specific behavior; engine-specific duplicates are explicitly skipped.
 
 ## Project structure
 
@@ -76,17 +80,20 @@ src/
 public/
   favicon.svg
   manifest.webmanifest
+  launcher and maskable icons
+scripts/
+  serve-dist.mjs    # Foreground production server used by browser tests
 .github/workflows/deploy.yml
 tests/e2e/game.spec.ts
 ```
 
-The simulation uses small fixed steps so release windows do not change with display refresh rate. Canvas resolution is capped at 2× device pixel ratio for a sensible mobile GPU budget. There are no remote images, audio files, analytics, accounts, or backend calls.
+The simulation uses small fixed steps so release windows do not change with display refresh rate. Canvas resolution is capped at 2× device pixel ratio for a sensible mobile GPU budget. There are no remote images, audio files, analytics, accounts, or backend calls. A build-time integration generates a versioned service worker that precaches the complete game for offline play.
 
 See [docs/RESEARCH.md](docs/RESEARCH.md) for the design research and implementation rationale.
 
 ## Deploy to GitHub Pages
 
-The workflow at `.github/workflows/deploy.yml` uses the official `withastro/action` and deploys on every push to `main`. It runs diagnostics, unit tests, and the production build before publishing.
+The workflow at `.github/workflows/deploy.yml` uses the official `withastro/action` and deploys on every push to `main`. It runs diagnostics, unit tests, the production build, and Chromium/WebKit browser tests before publishing.
 
 1. Create or rename the GitHub repository to **`hushbound`**.
 2. Push this project to its `main` branch.

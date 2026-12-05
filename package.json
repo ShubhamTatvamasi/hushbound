@@ -9,6 +9,7 @@
     "start": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "serve:dist": "node scripts/serve-dist.mjs",
     "check": "astro check",
     "test": "vitest run",
     "test:watch": "vitest",

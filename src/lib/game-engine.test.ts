@@ -3,6 +3,7 @@ import {
   advanceGame,
   calculateScore,
   createGame,
+  ENDLESS_TIME_LIMIT,
   LEVELS,
   MAX_STRIKES,
   pauseGame,
@@ -147,5 +148,52 @@ describe('game engine', () => {
   it('clamps invalid level indexes', () => {
     expect(createGame(-10).levelIndex).toBe(0);
     expect(createGame(99).levelIndex).toBe(LEVELS.length - 1);
+  });
+
+  it('starts endless mode on the final path with a 60-second score-attack timer', () => {
+    const game = createGame(0, 'endless');
+
+    expect(game.mode).toBe('endless');
+    expect(game.levelIndex).toBe(LEVELS.length - 1);
+    expect(game.timeRemaining).toBe(ENDLESS_TIME_LIMIT);
+  });
+
+  it('keeps endless mode running beyond the journey gate distance', () => {
+    const ready = advanceGame(createGame(0, 'endless'), 3.01, steadyRandom);
+    const running = setHolding({
+      ...ready,
+      distance: LEVELS[LEVELS.length - 1].distance + 10,
+    }, true);
+    const later = advanceGame(running, 0.5, steadyRandom);
+
+    expect(later.status).toBe('playing');
+    expect(later.distance).toBeGreaterThan(LEVELS[LEVELS.length - 1].distance + 10);
+    expect(later.endReason).toBeNull();
+  });
+
+  it('ramps endless speed every 40 metres without exceeding the speed cap', () => {
+    const ready = advanceGame(createGame(0, 'endless'), 3.01, steadyRandom);
+    const base = setHolding({ ...forcePhase(ready, 'roam'), distance: 0 }, true);
+    const baseMoved = advanceGame(base, 0.5, steadyRandom);
+    const baseSpeed = baseMoved.distance / 0.5;
+
+    const tier = setHolding({ ...forcePhase(ready, 'roam'), distance: 40 }, true);
+    const tierMoved = advanceGame(tier, 0.5, steadyRandom);
+    const tierSpeed = (tierMoved.distance - 40) / 0.5;
+
+    expect(tierSpeed).toBeCloseTo(baseSpeed + 0.55, 5);
+
+    const capped = setHolding({ ...forcePhase(ready, 'roam'), distance: 1000 }, true);
+    const cappedMoved = advanceGame(capped, 0.5, steadyRandom);
+    expect((cappedMoved.distance - 1000) / 0.5).toBeCloseTo(baseSpeed + 4, 5);
+  });
+
+  it('ends endless mode on time and keeps the distance score', () => {
+    const ready = advanceGame(createGame(0, 'endless'), 3.01, steadyRandom);
+    const expired = advanceGame({ ...ready, distance: 143, timeRemaining: 0.05 }, 0.1, steadyRandom);
+
+    expect(expired.status).toBe('lost');
+    expect(expired.endReason).toBe('time');
+    expect(expired.score).toBe(143 * 12);
   });
 });

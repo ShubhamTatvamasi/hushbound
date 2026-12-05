@@ -1,5 +1,6 @@
 export type GamePhase = 'countdown' | 'roam' | 'turning' | 'watch';
 export type GameStatus = 'playing' | 'paused' | 'won' | 'lost';
+export type GameMode = 'journey' | 'endless';
 export type EndReason = 'finished' | 'time' | 'sparks' | null;
 
 export interface Level {
@@ -18,6 +19,7 @@ export interface Level {
 
 export interface GameState {
   levelIndex: number;
+  mode: GameMode;
   status: GameStatus;
   phase: GamePhase;
   phaseElapsed: number;
@@ -74,6 +76,7 @@ export const LEVELS: readonly Level[] = [
 ] as const;
 
 export const MAX_STRIKES = 3;
+export const ENDLESS_TIME_LIMIT = 60;
 const COUNTDOWN_SECONDS = 3;
 const STEP_SECONDS = 1 / 60;
 const STRIKE_PENALTY_METRES = 4;
@@ -117,18 +120,21 @@ export function calculateScore(state: GameState): number {
   return distancePoints + timeBonus + sparkBonus + pathBonus;
 }
 
-export function createGame(levelIndex = 0): GameState {
-  const safeLevelIndex = Math.max(0, Math.min(levelIndex, LEVELS.length - 1));
+export function createGame(levelIndex = 0, mode: GameMode = 'journey'): GameState {
+  const safeLevelIndex = mode === 'endless'
+    ? LEVELS.length - 1
+    : Math.max(0, Math.min(levelIndex, LEVELS.length - 1));
   const level = LEVELS[safeLevelIndex];
 
   return {
     levelIndex: safeLevelIndex,
+    mode,
     status: 'playing',
     phase: 'countdown',
     phaseElapsed: 0,
     phaseDuration: COUNTDOWN_SECONDS,
     distance: 0,
-    timeRemaining: level.timeLimit,
+    timeRemaining: mode === 'endless' ? ENDLESS_TIME_LIMIT : level.timeLimit,
     strikes: 0,
     holding: false,
     violationThisWatch: false,
@@ -176,10 +182,14 @@ function step(state: GameState, dt: number, random: number): void {
   }
 
   if (state.holding && (state.phase === 'roam' || state.phase === 'turning')) {
-    state.distance = Math.min(level.distance, state.distance + level.speed * dt);
+    const speedTier = state.mode === 'endless' ? Math.floor(state.distance / 40) : 0;
+    const speed = level.speed + Math.min(4, speedTier * 0.55);
+    state.distance = state.mode === 'endless'
+      ? state.distance + speed * dt
+      : Math.min(level.distance, state.distance + speed * dt);
   }
 
-  if (state.distance >= level.distance) {
+  if (state.mode === 'journey' && state.distance >= level.distance) {
     finish(state, 'won', 'finished');
     return;
   }

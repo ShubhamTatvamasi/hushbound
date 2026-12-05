@@ -21,6 +21,7 @@ The central design risk of a one-button reaction game is unfairness. A signal th
 - Three sparks and a four-metre setback, so an early mistake teaches rather than immediately ends a run.
 - Short 48–54 second timers and compact distances for replayable sessions.
 - Unlockable paths, per-path best scores, and completion bonuses for retention without accounts or a service.
+- A 60-second Endless Night score attack, unlocked after the first clear. Speed rises every 40 metres, providing a replayable mode without changing the core controls.
 
 The signals use words, symbols, posture, and sound in addition to color. The main action remains in a fixed thumb-friendly location rather than asking players to tap a moving target.
 
@@ -42,7 +43,7 @@ Audio is supplementary and starts only after user interaction. MDN's Web Audio g
 
 Astro's official Svelte integration hydrates the Svelte 5 game island. Astro supplies the static metadata and shell; Svelte owns interaction and rendering. This gives a static deployment with no server runtime.
 
-The timing rules are independent of the DOM in `src/lib/game-engine.ts`. The animation loop passes elapsed time into a fixed-step simulation, so high-refresh and low-refresh devices receive the same movement and penalty rules. Canvas art is procedural and capped at 2× DPR. Local fonts avoid third-party font requests. Storage and audio calls fail safely when unavailable.
+The timing rules are independent of the DOM in `src/lib/game-engine.ts`. The animation loop passes real visible-frame elapsed time into a fixed-step simulation, so high-refresh and low-refresh devices receive the same movement and penalty rules. Exceptionally long frames pause rather than silently slowing the clock. Canvas art is procedural and capped at 2× DPR. Latin-only local fonts avoid third-party requests and unused subsets. Storage and audio calls fail safely when unavailable.
 
 ## Deployment research
 
@@ -64,12 +65,14 @@ The requested URL is a **subpath of an existing custom domain**, not a custom do
 - [MDN — `prefers-reduced-motion`](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion)
 - [W3C — WCAG 2.2 Target Size (Minimum), 2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)
 - [W3C — WCAG 2.2 Target Size (Enhanced), 2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced)
+- [MDN — Service Worker API](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API)
 
 ## Verification
 
 - Astro/Svelte/TypeScript diagnostics: zero errors and warnings
-- Unit tests: 10 passing engine tests
-- Browser tests: 5 passing Playwright scenarios
-- Production static build: successful; 448 KB across 16 files at time of verification
+- Unit tests: 19 passing engine, audio, and storage tests
+- Browser tests: 27 passing Playwright scenarios across Chromium and WebKit, with 3 engine-specific duplicates intentionally skipped
+- Offline test: production reload and game start succeed with the network disabled
+- Production static build: successful; 284 KB across 16 files at time of verification
 - Production Lighthouse: 100 accessibility, 100 best practices, 100 SEO, with no reported failures
 - Manual Chromium checks: menu, instructions, and live gameplay without console errors

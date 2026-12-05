@@ -3,23 +3,44 @@ export type SoundCue = 'start' | 'roam' | 'turning' | 'watch' | 'strike' | 'win'
 /** Tiny synthesized cues keep the game self-contained and avoid media downloads. */
 export class GameAudio {
   private context: AudioContext | null = null;
+  private resumePromise: Promise<void> | null = null;
   enabled = true;
 
-  unlock(): void {
-    if (!this.enabled) return;
+  unlock(): Promise<void> {
+    if (!this.enabled) return Promise.resolve();
     try {
       this.context ??= new AudioContext();
-      if (this.context.state === 'suspended') void this.context.resume();
+      if (this.context.state === 'suspended' && !this.resumePromise) {
+        this.resumePromise = this.context.resume()
+          .catch(() => undefined)
+          .finally(() => {
+            this.resumePromise = null;
+          });
+      }
+      return this.resumePromise ?? Promise.resolve();
     } catch {
-      // Audio is optional; gameplay never depends on it.
+      return Promise.resolve();
     }
   }
 
   play(cue: SoundCue): void {
     if (!this.enabled) return;
-    this.unlock();
+    const ready = this.unlock();
     const context = this.context;
-    if (!context || context.state !== 'running') return;
+    if (!context) return;
+
+    if (context.state === 'running') {
+      this.performCue(cue);
+    } else {
+      void ready.then(() => {
+        if (this.enabled && this.context === context && context.state === 'running') this.performCue(cue);
+      });
+    }
+  }
+
+  private performCue(cue: SoundCue): void {
+    const context = this.context;
+    if (!context) return;
 
     const patterns: Record<SoundCue, Array<[number, number, number, OscillatorType]>> = {
       click: [[280, 0.035, 0.025, 'sine']],
@@ -56,5 +77,6 @@ export class GameAudio {
   destroy(): void {
     if (this.context) void this.context.close();
     this.context = null;
+    this.resumePromise = null;
   }
 }

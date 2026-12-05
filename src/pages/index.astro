@@ -1,6 +1,4 @@
 ---
-import '@fontsource-variable/manrope';
-import '@fontsource-variable/unbounded';
 import '../styles/global.css';
 import Game from '../components/Game.svelte';
 
@@ -21,12 +19,23 @@ const base = import.meta.env.BASE_URL;
     <meta property="og:url" content="https://shubhamtatvamasi.com/hushbound/" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href={`${base}favicon.svg`} />
+    <link rel="apple-touch-icon" href={`${base}apple-touch-icon.png`} />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href={`${base}manifest.webmanifest`} />
     <link rel="canonical" href="https://shubhamtatvamasi.com/hushbound/" />
     <title>Hushbound — A game of nerve & stillness</title>
   </head>
   <body>
     <Game client:load />
+    <script>
+      if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          const base = import.meta.env.BASE_URL;
+          navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => undefined);
+        });
+      }
+    </script>
     <noscript>
       <div style="position: fixed; inset: 0; z-index: 999; display: grid; place-content: center; padding: 2rem; font-family: system-ui; text-align: center; background: #081512;">
         <h1>Hushbound</h1>

@@ -89,7 +89,9 @@ export class SceneRenderer {
     this.drawSky(ctx, w, h, horizon, focusX, time, game.levelIndex, reducedMotion);
     this.drawHills(ctx, w, h, horizon, focusX, game.levelIndex);
     this.drawGround(ctx, w, h, horizon, focusX, worldTime, game.levelIndex);
-    this.drawGate(ctx, focusX, horizon, Math.min(w, h), game.distance / level.distance, phase);
+    if (game.mode !== 'endless') {
+      this.drawGate(ctx, focusX, horizon, Math.min(w, h), game.distance / level.distance, phase);
+    }
     this.drawWatcher(ctx, focusX, horizon, Math.min(w, h) * (menu && !wideMenu ? 0.21 : 0.25), phase, time, reducedMotion);
     this.drawGrass(ctx, w, h, horizon, focusX);
     this.drawMotes(ctx, w, h, time, reducedMotion);
@@ -99,8 +101,8 @@ export class SceneRenderer {
       this.drawTraveler(ctx, focusX + Math.min(w * 0.09, 80), menuPlayerY, Math.min(w, h) * 0.09, worldTime, true, '#b8f5ce');
       this.drawTraveler(ctx, focusX - Math.min(w * 0.13, 105), menuPlayerY + 35, Math.min(w, h) * 0.065, worldTime + 1, true, '#7d9e91');
     } else {
-      this.drawRivals(ctx, w, h, horizon, game, worldTime);
-      const progress = game.distance / level.distance;
+      if (game.mode === 'journey') this.drawRivals(ctx, w, h, horizon, game, worldTime);
+      const progress = game.mode === 'endless' ? 0.3 : game.distance / level.distance;
       const playerY = h * (0.75 - progress * 0.27);
       const playerSize = Math.min(w, h) * (0.088 + progress * 0.016);
       const moving = game.holding && (phase === 'roam' || phase === 'turning');
@@ -427,7 +429,8 @@ export class SceneRenderer {
     worldTime: number,
   ): void {
     const level = LEVELS[game.levelIndex];
-    const playerY = h * (0.75 - (game.distance / level.distance) * 0.27);
+    const playerProgress = game.mode === 'endless' ? 0.3 : game.distance / level.distance;
+    const playerY = h * (0.75 - playerProgress * 0.27);
     const rivals = [
       { lane: -0.2, offset: 17, speed: 4.6, color: '#9bafa0' },
       { lane: 0.19, offset: 34, speed: 5.3, color: '#bbab91' },
