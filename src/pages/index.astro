@@ -1,0 +1,37 @@
+---
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/unbounded';
+import '../styles/global.css';
+import Game from '../components/Game.svelte';
+
+const base = import.meta.env.BASE_URL;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#081512" />
+    <meta name="description" content="Hushbound is a moonlit game of movement and stillness. Hold to roam, release beneath the watcher's gaze, and cross three atmospheric paths." />
+    <meta name="robots" content="index, follow" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Hushbound — A game of nerve & stillness" />
+    <meta property="og:description" content="Run with the whisper. Freeze beneath the gaze. Play free in your browser." />
+    <meta property="og:url" content="https://shubhamtatvamasi.com/hushbound/" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" type="image/svg+xml" href={`${base}favicon.svg`} />
+    <link rel="manifest" href={`${base}manifest.webmanifest`} />
+    <link rel="canonical" href="https://shubhamtatvamasi.com/hushbound/" />
+    <title>Hushbound — A game of nerve & stillness</title>
+  </head>
+  <body>
+    <Game client:load />
+    <noscript>
+      <div style="position: fixed; inset: 0; z-index: 999; display: grid; place-content: center; padding: 2rem; font-family: system-ui; text-align: center; background: #081512;">
+        <h1>Hushbound</h1>
+        <p>This game needs JavaScript to run. Enable JavaScript, then reload to begin the crossing.</p>
+      </div>
+    </noscript>
+  </body>
+</html>

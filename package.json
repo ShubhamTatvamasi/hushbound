@@ -1,0 +1,35 @@
+{
+  "name": "hushbound",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A moonlit game of movement and stillness, built with Astro and Svelte.",
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "ci": "npm run check && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@astrojs/svelte": "^9.1.6",
+    "@fontsource-variable/manrope": "^5.2.8",
+    "@fontsource-variable/unbounded": "^5.2.8",
+    "astro": "^7.4.14",
+    "svelte": "^5.60.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.9",
+    "@playwright/test": "^1.65.2",
+    "svelte-check": "^4.4.8",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
